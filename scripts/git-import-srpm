@@ -170,6 +170,22 @@ function get_build_dir() {
         build_dir="${worktree}/BUILD/${build_dirname}"
     fi
 
+    if [[ ! -d "${build_dir}" && "${PRODUCT}" = "emulex-lpfc" ]] ; then
+        # Since 3d8cfacf1464 ("Add emulex-lpfc-14.4.393.31-1.xs8.src.rpm.")
+	# we are bundling two versions of the emulex-lpfc driver in one
+	# package, which confuses the build_dir inference heuristic.
+	#
+	# For this package specifically, consider the top-level BUILD
+	# directory as the build directory (or the rpm > 6.x sub-directory
+	# if it exists), which will include sub-directories for each
+	# version built.
+	if [[ -d "${build_dir%/"${build_dirname}"}" ]]; then
+	    build_dir="${build_dir%/"${build_dirname}"}"
+	else
+	    build_dir="${worktree}/BUILD"
+	fi
+    fi
+
     if [[ ! -d "${build_dir}" ]]; then
         echo "Could not infer an existing build directory from ${build_dirname}" 1>&2
         exit 1
