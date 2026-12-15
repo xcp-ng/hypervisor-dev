@@ -13,11 +13,10 @@ from .git_utils import (
     cherry_pick_parents,
     cherry_pick_references,
     commit_title,
-    commit_touches_paths,
     git_log_messages,
     oid,
     patchid,
-    range_log,
+    rev_list,
 )
 from .upstream_fixes import TITLE_LENGTH, MissingFix, UpstreamFixes
 
@@ -107,10 +106,7 @@ class BackportMatches:
             self.init_missing_fixes(end, oid(repo, args.upstream + "^{commit}"))
 
     def init_matches(self, start: pygit2.Oid, end: pygit2.Oid) -> None:
-        for backport in range_log(self.repo, start, end):
-            if not commit_touches_paths(backport, self.args.paths):
-                continue
-
+        for backport in rev_list(self.repo, start, end, self.args.paths):
             upstream = upstream_commit(self.repo, backport)
             if upstream is not None:
                 if patchid(self.repo, upstream, self.cache_flags) == patchid(

@@ -6,7 +6,7 @@ from collections import OrderedDict
 import pygit2
 
 from .constants import CacheFlags
-from .git_utils import commit_title, commit_touches_paths, is_ancestor, oid, patchids, range_log
+from .git_utils import commit_title, is_ancestor, oid, patchids, rev_list
 
 
 class BranchRange:
@@ -51,19 +51,19 @@ class BranchRange:
         return commit
 
     def init_range(self) -> None:
-        passed_upstream = False
-        for commit in range_log(
-            self._repo, self.merge_base or self.start_range_oid, oid(self._repo, self.end_range)
-        ):
-            if self.merge_base is not None and commit.id == self.start_range_oid:
-                passed_upstream = True
+        end = oid(self._repo, self.end_range)
+        paths = self.args.paths
+        commits = rev_list(self._repo, self.start_range_oid, end, paths)
+        rebased = {commit.id for commit in commits}
+        # The upstream commits between the merge base and the start of the range are indexed too,
+        # to match the left range commits which were part of upstream already.
+        if self.merge_base is not None:
+            commits = rev_list(self._repo, self.merge_base, end, paths)
 
-            if not commit_touches_paths(commit, self.args.paths):
-                continue
-
+        for commit in commits:
             self._commit_by_title[commit_title(commit)] = commit
             self._commit_by_oid[commit.id] = commit
-            if not passed_upstream:
+            if commit.id in rebased:
                 self._rebased_commits[commit.id] = commit
 
         commit_worklist = list(

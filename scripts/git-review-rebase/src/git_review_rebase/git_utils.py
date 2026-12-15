@@ -6,8 +6,6 @@ import subprocess
 from multiprocessing.managers import DictProxy
 
 import pygit2
-from pygit2 import Walker
-from pygit2.enums import SortMode
 
 from .constants import CacheFlags
 
@@ -23,16 +21,23 @@ def is_ancestor(
     return repo.merge_base(potential_ancestor.id, of_commit.id) == potential_ancestor.id
 
 
-def range_log(
-    repo: pygit2.Repository,
-    start: pygit2.Oid,
-    end: pygit2.Oid,
-    sort_mode: SortMode = SortMode.TOPOLOGICAL | SortMode.REVERSE,
-) -> Walker:
-    """Return a walker for the range start..end."""
-    walker = repo.walk(end)
-    walker.hide(start)
-    return walker
+def rev_list(
+    repo: pygit2.Repository, start: pygit2.Oid, end: pygit2.Oid, paths: list[str]
+) -> list[pygit2.Commit]:
+    """Return the non-merge commits of start..end touching the given paths, newest first.
+
+    Runs the git command line rather than libgit2, as path limiting is orders of magnitude faster
+    with the commit-graph and its changed-path Bloom filters. --full-history keeps the commits of
+    side branches which a merge resolved to the other side."""
+    command = ["git", "-C", repo.path, "rev-list", "--full-history", "--no-merges"]
+    command += [str(end), f"^{start}", "--", *paths]
+    output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    commits: list[pygit2.Commit] = []
+    for sha1 in output.split():
+        commit = repo.get(sha1)
+        assert isinstance(commit, pygit2.Commit)
+        commits.append(commit)
+    return commits
 
 
 def commit_title(commit: pygit2.Commit) -> str:
@@ -167,18 +172,3 @@ def git_log_messages(
 
 def abbrev(oid: pygit2.Oid):
     return str(oid)[:12]
-
-
-def commit_touches_paths(commit: pygit2.Commit, paths: list[str]) -> bool:
-    """Return True if the commit modifies any file under the given paths."""
-    if not paths:
-        return True
-    if not commit.parents:
-        diff = commit.tree.diff_to_tree()
-    else:
-        diff = commit.parents[0].tree.diff_to_tree(commit.tree)
-    for delta in diff.deltas:
-        for path in paths:
-            if delta.new_file.path.startswith(path) or delta.old_file.path.startswith(path):
-                return True
-    return False
